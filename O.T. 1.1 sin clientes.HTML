@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Documento de Control - COMARSA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- Incluimos la librería para generación de PDF automática -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        
+        /* COLOR DE TEXTO SOLICITADO PARA INPUTS EDITABLES (Excluyendo los de COMARSA) */
+        input:not([readonly]):not(.comarsa-input) {
+            color: #1515FF !important;
+        }
+
+        /* ESTILOS ESPECÍFICOS PARA IMPRESIÓN Y PDF */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 5mm; 
+            }
+
+            html, body {
+                width: 100% !important;
+                height: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background-color: white !important;
+                overflow: hidden !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+
+            .no-print { 
+                display: none !important; 
+            }
+
+            .tab-content {
+                display: none !important;
+            }
+
+            .tab-content.active {
+                display: block !important;
+                width: 100% !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                page-break-after: avoid !important;
+                page-break-before: avoid !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+
+            .print-container { 
+                box-shadow: none !important;
+                border: none !important; 
+                padding: 0 !important; 
+                margin: 0 auto !important;
+                width: 100% !important; 
+                max-width: 100% !important; 
+                max-height: 285mm !important;
+                
+                transform: scale(0.95) !important;
+                transform-origin: top center !important;
+                
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+
+            input { 
+                border-bottom: 1px solid #9ca3af !important;
+                background: transparent !important; 
+            }
+        }
+
+        input:focus { outline: none; border-color: #1e3a8a; background-color: #f0fdf4; }
+        .signature-canvas { touch-action: none; cursor: crosshair; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen text-gray-800 font-sans p-2 sm:p-4">
+
+    <!-- BARRA SUPERIOR DE ACCIONES -->
+    <div class="no-print max-w-5xl mx-auto mb-4 bg-slate-900 text-white p-4 rounded-xl shadow-lg flex flex-wrap justify-between items-center gap-4">
+        <div class="flex items-center gap-4">
+            <div class="bg-blue-600 p-2 rounded-lg font-bold text-lg tracking-wider">COMARSA</div>
+            <div class="flex gap-2">
+                <button id="btn-import" onclick="switchTab('import')" class="bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">O.T. IMPORT</button>
+                <button id="btn-expor" onclick="switchTab('expor')" class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">O.T. EXPOR</button>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+            <label class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-600 cursor-pointer transition flex items-center gap-2">
+                📁 Cargar CLIENTES.XLSM
+                <input type="file" id="excel-file-input" accept=".xlsm, .xlsx, .xls" class="hidden" onchange="cargarExcelDesdeArchivo(event)">
+            </label>
+
+            <button onclick="guardarHTMLyPDF()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow transition flex items-center gap-1">
+                💾 Guardar HTML y PDF
+            </button>
+
+            <button onclick="window.print()" class="bg-green-600 hover:bg-green-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow transition flex items-center gap-1">
+                🖨️ Imprimir / PDF
+            </button>
+
+            <button onclick="borrarTodosLosCampos()" class="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow transition flex items-center gap-1">
+                🗑️ Borrar Campos
+            </button>
+        </div>
+    </div>
+
+    <!-- PESTAÑA IMPORTACIÓN -->
+    <div id="tab-import" class="tab-content active">
+        <div class="print-container max-w-5xl mx-auto bg-white p-5 shadow-xl rounded-xl border border-slate-200 text-xs">
+            
+            <div class="flex justify-between items-center border-b border-gray-200 pb-2 mb-2">
+                <div class="flex items-center">
+                    <img src="logo_comarsa_pres_inicial-300x295.png" alt="COMARSA Logo" class="h-12 w-auto object-contain">
+                </div>
+                <div class="text-right text-xs text-gray-600 leading-tight">
+                    <p class="font-extrabold text-xs text-gray-900">Consignaciones y Operaciones Marítimas S.A.</p>
+                    <p>C/ Progreso, 1 Bajo - 36202 Vigo – Spain</p>
+                    <p>Tel. (+34) 986 432 656</p>
+                </div>
+            </div>
+
+            <div class="text-center mb-2 border-b-2 border-slate-800 pb-1">
+                <h2 class="text-base font-extrabold uppercase text-slate-900 tracking-wide">Documento de Control de Transporte de Mercancías por Carretera</h2>
+                <p class="italic text-[11px] text-gray-600">Conforme a la Orden FOM. 2861 / 2012 del 13 de diciembre</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 mb-2 bg-pink-100 p-1.5 rounded-lg border border-pink-300">
+                <div class="flex items-center gap-2">
+                    <label class="font-bold text-slate-700">Nº O.T.:</label>
+                    <input type="text" id="ot-import" value="" oninput="this.value = this.value.toUpperCase()" class="border-b border-pink-400 bg-transparent px-2 py-0.5 font-bold w-44 uppercase text-center text-sm">
+                </div>
+                <div class="flex items-center justify-end gap-2">
+                    <label class="font-bold text-slate-700">FECHA:</label>
+                    <input type="text" id="fecha-import" readonly class="border-b border-pink-400 bg-transparent px-2 py-0.5 font-bold w-32 text-center text-slate-900 text-sm">
+                </div>
+            </div>
+
+            <div class="space-y-1">
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Empresa Cargadora:</h3>
+                        <div class="space-y-0.5 cliente-block">
+                            <input type="text" value="COMARSA" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 font-semibold py-0.5 text-slate-800">
+                            <input type="text" value="C/ Progreso, 1 Bajo" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 py-0.5 text-slate-800">
+                            <input type="text" value=" 36202 Vigo (NIF: A-36867430)" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 py-0.5 text-slate-800">
+                            <input type="text" value="A-36867430" class="comarsa-input border-b border-slate-300 py-0.5 w-full hidden">
+                        </div>
+                    </div>
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Expedidor:</h3>
+                        <div class="space-y-0.5 cliente-block">
+                            <input type="text" list="lista-clientes" class="cliente-input w-full border-b border-slate-300 font-semibold py-0.5 bg-transparent" oninput="autoRellenar(this)">
+                            <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            <input type="text" value="" class="border-b border-slate-300 py-0.5 w-full hidden">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Operador de Transporte:</h3>
+                        <div class="space-y-0.5 cliente-block">
+                            <input type="text" value="COMARSA" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 font-semibold py-0.5 text-slate-800">
+                            <input type="text" value="C/ Progreso, 1 Bajo" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 py-0.5 text-slate-800">
+                            <input type="text" value="36202 Vigo (NIF: A-36867430)" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 py-0.5 text-slate-800">
+                            <input type="text" value="A-36867430" class="comarsa-input border-b border-slate-300 py-0.5 w-full hidden">
+                        </div>
+                    </div>
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Transportista:</h3>
+                        <div class="space-y-0.5 cliente-block">
+                            <input type="text" list="lista-clientes" class="cliente-input w-full border-b border-slate-300 font-semibold py-0.5 bg-transparent" oninput="autoRellenar(this)">
+                            <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            <input type="text" value="" class="border-b border-slate-300 py-0.5 w-full hidden">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Lugar / Fecha Recogida y Entrega:</h3>
+                        <div class="space-y-0.5">
+                            <div class="flex gap-2 items-center">
+                                <span class="w-20 font-medium text-slate-600 shrink-0">Recogida:</span>
+                                <input type="text" id="recogida-imp" value="" class="w-1/2 border-b border-slate-300 py-0.5" oninput="sincronizarImportacion()">
+                                <input type="text" value="" class="w-1/2 border-b border-slate-300 py-0.5">
+                            </div>
+                            <div class="flex gap-2 items-center">
+                                <span class="w-20 font-medium text-slate-600 shrink-0">Entrega:</span>
+                                <input type="text" id="entrega-imp" value="" class="w-1/2 border-b border-slate-300 py-0.5" oninput="sincronizarImportacion()">
+                                <input type="text" value="" class="w-1/2 border-b border-slate-300 py-0.5">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Descarga (Dia y hora: & Empresa):</h3>
+                        <div class="space-y-0.5">
+                            <div class="flex gap-2 items-center">
+                                <span class="w-20 font-medium text-slate-600 text-xs shrink-0">Dia y hora:</span>
+                                <input type="text" value="" class="w-1/3 border-b border-slate-300 py-0.5 text-center" oninput="calcularDiaSemana(this)">
+                                <input type="text" value="" class="w-1/4 border-b border-slate-300 py-0.5 text-center">
+                                <input type="text" value="" readonly class="w-1/3 border-b border-slate-300 py-0.5 text-center font-bold text-slate-600 bg-slate-100 rounded-sm">
+                            </div>
+                            <div class="space-y-0.5 cliente-block">
+                                <input type="text" list="lista-clientes" class="cliente-input w-full border-b border-slate-300 font-semibold py-0.5 bg-transparent" oninput="autoRellenar(this)">
+                                <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                                <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                                <input type="text" value="" class="border-b border-slate-300 py-0.5 w-full hidden">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="border border-slate-300 p-1.5 rounded-lg">
+                    <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Naturaleza Mercancías:</h3>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Contenedor:</label>
+                                <input type="text" value="" class="w-full border-b border-slate-300 py-0.5 font-mono font-bold">
+                            </div>
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Tipo / Temp:</label>
+                                <div class="flex gap-2 w-full">
+                                    <input type="text" value="" class="w-1/2 border-b border-slate-300 py-0.5 text-center font-bold">
+                                    <input type="text" value="" class="w-1/2 border-b border-slate-300 py-0.5 text-center font-bold">
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Bultos / Merc.:</label>
+                                <div class="flex gap-2 w-full">
+                                    <input type="text" value="" class="w-1/3 border-b border-slate-300 py-0.5 text-center font-semibold">
+                                    <input type="text" value="" class="w-2/3 border-b border-slate-300 py-0.5 font-semibold">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Peso Bruto:</label>
+                                <input type="text" value="" onblur="formatearPeso(this)" onkeydown="if(event.key==='Enter')this.blur()" class="w-full border-b border-slate-300 py-0.5 font-bold">
+                            </div>
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Naviera:</label>
+                                <input type="text" value="" class="w-full border-b border-slate-300 py-0.5">
+                            </div>
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">LEVANTE:</label>
+                                <input type="text" value="" class="w-full border-b border-slate-300 py-0.5 font-bold text-red-600">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="border border-slate-300 p-1.5 rounded-lg">
+                    <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Matrículas & Operación:</h3>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="space-y-0.5">
+                            <div class="flex items-center gap-2"><label class="w-28 font-medium text-slate-600">Vehículo:</label><input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5 uppercase font-bold"></div>
+                            <div class="flex items-center gap-2"><label class="w-28 font-medium text-slate-600">Remolque:</label><input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5 uppercase font-bold"></div>
+                            <div class="flex items-center gap-2"><label class="w-36 font-medium text-slate-600">Cambio vehículo:</label><input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5 uppercase font-bold"></div>
+                        </div>
+                        <div class="space-y-0.5">
+                            <div class="flex items-center gap-1">
+                                <div class="flex items-center gap-1 w-1/2">
+                                    <label class="font-medium text-slate-600 text-[11px] shrink-0">H. Salida:</label>
+                                    <input type="text" value="" class="w-full border-b border-slate-300 py-0.5 text-center">
+                                </div>
+                                <div class="flex items-center gap-1 w-1/2">
+                                    <label class="font-medium text-slate-600 text-[11px] shrink-0">H. Llegada:</label>
+                                    <input type="text" value="" class="w-full border-b border-slate-300 py-0.5 text-center">
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <label class="w-28 font-medium text-slate-600 text-[11px]">Salida lleno:</label>
+                                <input type="text" id="salida-lleno-imp" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <label class="w-28 font-medium text-slate-600 text-[11px]">Entrada vacío:</label>
+                                <input type="text" id="entrada-vacio-imp" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 my-1.5">
+                <div class="border border-slate-300 rounded-lg p-1 text-center bg-slate-50/50">
+                    <span class="text-[10.5px] font-bold text-slate-700 uppercase block mb-0.5">Firma Transportista</span>
+                    <canvas id="canvasTransportistaImp" width="350" height="38" class="signature-canvas w-full bg-white rounded border border-slate-200"></canvas>
+                </div>
+                <div class="border border-slate-300 rounded-lg p-1 text-center bg-slate-50/50">
+                    <span class="text-[10.5px] font-bold text-slate-700 uppercase block mb-0.5">Conforme Carga / Recepción</span>
+                    <canvas id="canvasCargaImp" width="350" height="38" class="signature-canvas w-full bg-white rounded border border-slate-200"></canvas>
+                </div>
+            </div>
+
+            <div class="border-t border-slate-300 pt-1 text-[9px] text-slate-500 leading-tight space-y-0.5">
+                <p><strong>OBSERVACIONES:</strong> Esta empresa Ignora peso, contenido y estado de la mercancía. Salvo se exprese en este documento. La mercancía esta asegurada hasta la cantidad estipulada, en caso de superar dicha cantidad, no nos responsabilizamos, sin comunicación previa y correspondiente aumento de capital. Las partes se someten a los Juzgados y Tribunales de Pontevedra, con renuncia expresa de cualquier otro.</p>
+                <div class="border border-red-200 bg-red-50/40 p-0.5 rounded">
+                    <span class="font-bold text-red-800 block mb-0.5 text-center text-[9.5px]">REGISTRO DE INCIDENCIAS O DAÑOS EN EL CONTENEDOR:</span>
+                    <input type="text" tabindex="-1" class="w-full border-b border-red-300 bg-transparent py-0.5 text-center text-[9.5px]">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PESTAÑA EXPORTACIÓN -->
+    <div id="tab-expor" class="tab-content">
+        <div class="print-container max-w-5xl mx-auto bg-white p-5 shadow-xl rounded-xl border border-slate-200 text-xs">
+            
+            <div class="flex justify-between items-center border-b border-gray-200 pb-2 mb-2">
+                <div class="flex items-center">
+                    <img src="logo_comarsa_pres_inicial-300x295.png" alt="COMARSA Logo" class="h-12 w-auto object-contain">
+                </div>
+                <div class="text-right text-xs text-gray-600 leading-tight">
+                    <p class="font-extrabold text-xs text-gray-900">Consignaciones y Operaciones Marítimas S.A.</p>
+                    <p>C/ Progreso, 1 Bajo - 36202 Vigo – Spain</p>
+                    <p>Tel. (+34) 986 432 656</p>
+                </div>
+            </div>
+
+            <div class="text-center mb-2 border-b-2 border-slate-800 pb-1">
+                <h2 class="text-base font-extrabold uppercase text-slate-900 tracking-wide">Documento de Control de Transporte de Mercancías por Carretera</h2>
+                <p class="italic text-[11px] text-gray-600">Conforme a la Orden FOM. 2861 / 2012 del 13 de diciembre</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 mb-2 bg-emerald-100 p-1.5 rounded-lg border border-emerald-300">
+                <div class="flex items-center gap-2">
+                    <label class="font-bold text-slate-700">Nº O.T.:</label>
+                    <input type="text" id="ot-expor" value="" oninput="this.value = this.value.toUpperCase()" class="border-b border-emerald-400 bg-transparent px-2 py-0.5 font-bold w-44 uppercase text-center text-sm">
+                </div>
+                <div class="flex items-center justify-end gap-2">
+                    <label class="font-bold text-slate-700">FECHA:</label>
+                    <input type="text" id="fecha-expor" readonly class="border-b border-emerald-400 bg-transparent px-2 py-0.5 font-bold w-32 text-center text-slate-900 text-sm">
+                </div>
+            </div>
+
+            <div class="space-y-1">
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Empresa Cargadora:</h3>
+                        <div class="space-y-0.5 cliente-block">
+                            <input type="text" value="COMARSA" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 font-semibold py-0.5 text-slate-800">
+                            <input type="text" value="C/ Progreso, 1 Bajo" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 py-0.5 text-slate-800">
+                            <input type="text" value=" 36202 Vigo (NIF: A-36867430)" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 py-0.5 text-slate-800">
+                            <input type="text" value="A-36867430" class="comarsa-input border-b border-slate-300 py-0.5 w-full hidden">
+                        </div>
+                    </div>
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Expedidor:</h3>
+                        <div class="space-y-0.5 cliente-block">
+                            <input type="text" list="lista-clientes" class="cliente-input w-full border-b border-slate-300 font-semibold py-0.5 bg-transparent" oninput="autoRellenar(this)">
+                            <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            <input type="text" value="" class="border-b border-slate-300 py-0.5 w-full hidden">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Operador de Transporte:</h3>
+                        <div class="space-y-0.5 cliente-block">
+                            <input type="text" value="COMARSA" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 font-semibold py-0.5 text-slate-800">
+                            <input type="text" value="C/ Progreso, 1 Bajo" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 py-0.5 text-slate-800">
+                            <input type="text" value=" 36202 Vigo (NIF: A-36867430)" tabindex="-1" class="comarsa-input w-full border-b border-slate-300 py-0.5 text-slate-800">
+                            <input type="text" value="A-36867430" class="comarsa-input border-b border-slate-300 py-0.5 w-full hidden">
+                        </div>
+                    </div>
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Transportista:</h3>
+                        <div class="space-y-0.5 cliente-block">
+                            <input type="text" list="lista-clientes" class="cliente-input w-full border-b border-slate-300 font-semibold py-0.5 bg-transparent" oninput="autoRellenar(this)">
+                            <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            <input type="text" value="" class="border-b border-slate-300 py-0.5 w-full hidden">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Lugar / Fecha Recogida y Entrega:</h3>
+                        <div class="space-y-0.5">
+                            <div class="flex gap-2 items-center">
+                                <span class="w-20 font-medium text-slate-600 shrink-0">Recogida:</span>
+                                <input type="text" id="recogida-exp" value="" class="w-1/2 border-b border-slate-300 py-0.5" oninput="sincronizarExportacion()">
+                                <input type="text" value="" class="w-1/2 border-b border-slate-300 py-0.5">
+                            </div>
+                            <div class="flex gap-2 items-center">
+                                <span class="w-20 font-medium text-slate-600 shrink-0">Entrega:</span>
+                                <input type="text" id="entrega-exp" value="" class="w-1/2 border-b border-slate-300 py-0.5" oninput="sincronizarExportacion()">
+                                <input type="text" value="" class="w-1/2 border-b border-slate-300 py-0.5">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="border border-slate-300 p-1.5 rounded-lg">
+                        <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Carga (Dia y hora: & Empresa):</h3>
+                        <div class="space-y-0.5">
+                            <div class="flex gap-2 items-center">
+                                <span class="w-20 font-medium text-slate-600 text-xs shrink-0">Dia y hora:</span>
+                                <input type="text" value="" class="w-1/3 border-b border-slate-300 py-0.5 text-center" oninput="calcularDiaSemana(this)">
+                                <input type="text" value="" class="w-1/4 border-b border-slate-300 py-0.5 text-center">
+                                <input type="text" value="" readonly class="w-1/3 border-b border-slate-300 py-0.5 text-center font-bold text-slate-600 bg-slate-100 rounded-sm">
+                            </div>
+                            <div class="space-y-0.5 cliente-block">
+                                <input type="text" list="lista-clientes" class="cliente-input w-full border-b border-slate-300 font-semibold py-0.5 bg-transparent" oninput="autoRellenar(this)">
+                                <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                                <input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                                <input type="text" value="" class="border-b border-slate-300 py-0.5 w-full hidden">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="border border-slate-300 p-1.5 rounded-lg">
+                    <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Naturaleza Mercancías:</h3>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Contenedor:</label>
+                                <input type="text" value="" class="w-full border-b border-slate-300 py-0.5 font-mono font-bold">
+                            </div>
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Tipo / Temp:</label>
+                                <div class="flex gap-2 w-full">
+                                    <input type="text" value="" class="w-1/2 border-b border-slate-300 py-0.5 text-center font-bold">
+                                    <input type="text" value="" class="w-1/2 border-b border-slate-300 py-0.5 text-center font-bold">
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Bultos / Merc.:</label>
+                                <div class="flex gap-2 w-full">
+                                    <input type="text" value="" class="w-1/3 border-b border-slate-300 py-0.5 text-center font-semibold">
+                                    <input type="text" value="" class="w-2/3 border-b border-slate-300 py-0.5 font-semibold">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Peso Bruto:</label>
+                                <input type="text" value="" onblur="formatearPeso(this)" onkeydown="if(event.key==='Enter')this.blur()" class="w-full border-b border-slate-300 py-0.5 font-bold">
+                            </div>
+                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                <label class="w-28 font-medium text-slate-600 shrink-0">Observaciones:</label>
+                                <input type="text" value="" class="w-full border-b border-slate-300 py-0.5">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="border border-slate-300 p-1.5 rounded-lg">
+                    <h3 class="font-bold uppercase text-[10.5px] bg-slate-200 px-1 py-0.5 mb-0.5 text-slate-800 rounded-sm">Matrículas & Operación:</h3>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="space-y-0.5">
+                            <div class="flex items-center gap-2"><label class="w-28 font-medium text-slate-600">Vehículo:</label><input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5 uppercase font-bold"></div>
+                            <div class="flex items-center gap-2"><label class="w-28 font-medium text-slate-600">Remolque:</label><input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5 uppercase font-bold"></div>
+                            <div class="flex items-center gap-2"><label class="w-36 font-medium text-slate-600">Cambio vehículo:</label><input type="text" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5 uppercase font-bold"></div>
+                        </div>
+                        <div class="space-y-0.5">
+                            <div class="flex items-center gap-1">
+                                <div class="flex items-center gap-1 w-1/2">
+                                    <label class="font-medium text-slate-600 text-[11px] shrink-0">H. Salida:</label>
+                                    <input type="text" value="" class="w-full border-b border-slate-300 py-0.5 text-center">
+                                </div>
+                                <div class="flex items-center gap-1 w-1/2">
+                                    <label class="font-medium text-slate-600 text-[11px] shrink-0">H. Llegada:</label>
+                                    <input type="text" value="" class="w-full border-b border-slate-300 py-0.5 text-center">
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <label class="w-28 font-medium text-slate-600 text-[11px]">Salida vacío:</label>
+                                <input type="text" id="salida-vacio-exp" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <label class="w-28 font-medium text-slate-600 text-[11px]">Entrada lleno:</label>
+                                <input type="text" id="entrada-lleno-exp" value="" tabindex="-1" class="w-full border-b border-slate-300 py-0.5">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 my-1.5">
+                <div class="border border-slate-300 rounded-lg p-1 text-center bg-slate-50/50">
+                    <span class="text-[10.5px] font-bold text-slate-700 uppercase block mb-0.5">Firma Transportista</span>
+                    <canvas id="canvasTransportistaExp" width="350" height="38" class="signature-canvas w-full bg-white rounded border border-slate-200"></canvas>
+                </div>
+                <div class="border border-slate-300 rounded-lg p-1 text-center bg-slate-50/50">
+                    <span class="text-[10.5px] font-bold text-slate-700 uppercase block mb-0.5">Conforme Carga / Recepción</span>
+                    <canvas id="canvasCargaExp" width="350" height="38" class="signature-canvas w-full bg-white rounded border border-slate-200"></canvas>
+                </div>
+            </div>
+
+            <div class="border-t border-slate-300 pt-1 text-[9px] text-slate-500 leading-tight space-y-0.5">
+                <p><strong>OBSERVACIONES:</strong> Esta empresa Ignora peso, contenido y estado de la mercancía. Salvo se exprese en este documento. La mercancía esta asegurada hasta la cantidad estipulada, en caso de superar dicha cantidad, no nos responsabilizamos, sin comunicación previa y correspondiente aumento de capital. Las partes se someten a los Juzgados y Tribunales de Pontevedra, con renuncia expresa de cualquier otro.</p>
+                <div class="border border-red-200 bg-red-50/40 p-0.5 rounded">
+                    <span class="font-bold text-red-800 block mb-0.5 text-center text-[9.5px]">REGISTRO DE INCIDENCIAS O DAÑOS EN EL CONTENEDOR:</span>
+                    <input type="text" tabindex="-1" class="w-full border-b border-red-300 bg-transparent py-0.5 text-center text-[9.5px]">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <datalist id="lista-clientes"></datalist>
+
+    <script>
+        let baseDeDatosClientes = {};
+        let tabActual = 'import';
+
+        function obtenerFechaActual() {
+            const hoy = new Date();
+            const dia = String(hoy.getDate()).padStart(2, '0');
+            const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+            const anio = String(hoy.getFullYear()).slice(-2);
+            
+            const fechaFormateada = `${dia}/${mes}/${anio}`;
+            
+            document.getElementById('fecha-import').value = fechaFormateada;
+            document.getElementById('fecha-expor').value = fechaFormateada;
+        }
+
+        function switchTab(tab) {
+            tabActual = tab;
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.getElementById('tab-' + tab).classList.add('active');
+            const btnImp = document.getElementById('btn-import');
+            const btnExp = document.getElementById('btn-expor');
+            if(tab === 'import') {
+                btnImp.className = "bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition";
+                btnExp.className = "bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition";
+            } else {
+                btnExp.className = "bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition";
+                btnImp.className = "bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition";
+            }
+            guardarEstadoEnLocalStorage();
+        }
+
+        /* SINCRONIZACIÓN */
+        function sincronizarImportacion() {
+            document.getElementById('salida-lleno-imp').value = document.getElementById('recogida-imp').value;
+            document.getElementById('entrada-vacio-imp').value = document.getElementById('entrega-imp').value;
+        }
+
+        function sincronizarExportacion() {
+            document.getElementById('salida-vacio-exp').value = document.getElementById('recogida-exp').value;
+            document.getElementById('entrada-lleno-exp').value = document.getElementById('entrega-exp').value;
+        }
+
+        function initCanvas(id) {
+            const canvas = document.getElementById(id);
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            let isDrawing = false;
+            ctx.strokeStyle = '#1e3a8a'; ctx.lineWidth = 2;
+            const getPos = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return { x: (clientX - rect.left) * (canvas.width / rect.width), y: (clientY - rect.top) * (canvas.height / rect.height) };
+            };
+            canvas.addEventListener('mousedown', (e) => { isDrawing = true; ctx.beginPath(); const p = getPos(e); ctx.moveTo(p.x, p.y); });
+            canvas.addEventListener('mousemove', (e) => { if (isDrawing) { const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); } });
+            canvas.addEventListener('mouseup', () => { isDrawing = false; guardarEstadoEnLocalStorage(); });
+        }
+
+        function limpiarCanvases() {
+            ['canvasTransportistaImp', 'canvasCargaImp', 'canvasTransportistaExp', 'canvasCargaExp'].forEach(id => {
+                const canvas = document.getElementById(id);
+                if (canvas) {
+                    const ctx = canvas.getContext('2d');
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                }
+            });
+        }
+
+        function formatearPeso(input) {
+            let valor = input.value.trim();
+            if (valor !== "" && !isNaN(valor)) {
+                input.value = valor + " KILOS";
+            }
+        }
+
+        function calcularDiaSemana(inputFecha) {
+            const contenedor = inputFecha.closest('.space-y-0\\.5') || inputFecha.closest('.space-y-1');
+            if (!contenedor) return;
+            const inputs = contenedor.querySelectorAll('input');
+            const inputDia = inputs[2];
+            if (!inputDia) return;
+
+            let partes = inputFecha.value.trim().split('/');
+            if (partes.length === 3) {
+                let dia = parseInt(partes[0], 10);
+                let mes = parseInt(partes[1], 10) - 1;
+                let anio = parseInt(partes[2], 10);
+                if (anio < 100) anio += 2000;
+                let fechaObj = new Date(anio, mes, dia);
+                if (!isNaN(fechaObj.getTime())) {
+                    let diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+                    inputDia.value = diasSemana[fechaObj.getDay()];
+                    return;
+                }
+            }
+            inputDia.value = '';
+        }
+
+        function procesarWorkbook(workbook) {
+            const sheetName = workbook.SheetNames[0];
+            const worksheet = workbook.Sheets[sheetName];
+            const datos = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+            baseDeDatosClientes = {};
+            let listaNombres = [];
+            datos.forEach((row, idx) => {
+                if (idx === 0 || !row[0]) return;
+
+                const nombre = row[0].toString().trim();
+                const col3 = row[2] ? row[2].toString().trim() : '';
+                const col4 = row[3] ? row[3].toString().trim() : '';
+                const col5 = row[4] ? row[4].toString().trim() : '';
+                const col6 = row[5] ? row[5].toString().trim() : '';
+
+                baseDeDatosClientes[nombre] = { col3, col4, col5, col6 };
+                listaNombres.push(nombre);
+            });
+            actualizarDatalist(listaNombres);
+        }
+
+        function actualizarDatalist(listaOpciones) {
+            const datalist = document.getElementById('lista-clientes');
+            datalist.innerHTML = '';
+            listaOpciones.forEach(nombre => {
+                const opt = document.createElement('option');
+                opt.value = nombre;
+                datalist.appendChild(opt);
+            });
+        }
+
+        function autoRellenar(inputElement) {
+            const nombreSeleccionado = inputElement.value.trim();
+            const bloqueCliente = inputElement.closest('.cliente-block');
+            if (!bloqueCliente) return;
+
+            const inputs = bloqueCliente.querySelectorAll('input');
+            const clienteInfo = baseDeDatosClientes[nombreSeleccionado];
+            if (clienteInfo && inputs.length >= 4) {
+                inputs[1].value = `${clienteInfo.col3} ${clienteInfo.col4}`.trim();
+                inputs[2].value = `${clienteInfo.col5} (NIF: ${clienteInfo.col6})`.trim();
+                inputs[3].value = clienteInfo.col6;
+            } else if (!nombreSeleccionado && inputs.length >= 4) {
+                inputs[1].value = '';
+                inputs[2].value = '';
+                inputs[3].value = '';
+            }
+        }
+
+        function intentarCargaAutomatica() {
+            fetch('CLIENTES.XLSM')
+                .then(res => res.arrayBuffer())
+                .then(buffer => {
+                    const data = new Uint8Array(buffer);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    procesarWorkbook(workbook);
+                })
+                .catch(err => console.log('Esperando selección manual mediante el botón de la barra superior.'));
+        }
+
+        function cargarExcelDesdeArchivo(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                procesarWorkbook(workbook);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function borrarTodosLosCampos() {
+            if (confirm("¿Estás seguro de que deseas borrar todos los campos del formulario?")) {
+                const inputs = document.querySelectorAll('input:not([readonly]):not(.comarsa-input)');
+                inputs.forEach(input => {
+                    if (input.type !== 'file') {
+                        input.value = '';
+                    }
+                });
+
+                limpiarCanvases();
+                localStorage.removeItem('comarsa_ot_backup');
+                obtenerFechaActual();
+            }
+        }
+
+        function guardarEstadoEnLocalStorage() {
+            const datosGuardados = {};
+            const inputs = document.querySelectorAll('input');
+            inputs.forEach((input, index) => {
+                if (input.type !== 'file') {
+                    datosGuardados['input_' + index] = input.value;
+                }
+            });
+            datosGuardados['tab_activa'] = tabActual;
+            localStorage.setItem('comarsa_ot_backup', JSON.stringify(datosGuardados));
+        }
+
+        function restaurarEstadoDesdeLocalStorage() {
+            const backup = localStorage.getItem('comarsa_ot_backup');
+            if (!backup) return;
+
+            try {
+                const datosGuardados = JSON.parse(backup);
+                const inputs = document.querySelectorAll('input');
+                inputs.forEach((input, index) => {
+                    if (datosGuardados['input_' + index] !== undefined && input.type !== 'file') {
+                        input.value = datosGuardados['input_' + index];
+                    }
+                });
+                if (datosGuardados['tab_activa']) {
+                    switchTab(datosGuardados['tab_activa']);
+                }
+            } catch (e) {
+                console.error('Error al restaurar los datos:', e);
+            }
+        }
+
+        /* FUNCIÓN PARA DESCARGAR EL ARCHIVO HTML Y EL PDF DE FORMA AUTOMÁTICA */
+      function guardarHTMLyPDF() {
+    // Sincronizar todos los inputs en el DOM antes de guardar
+    document.querySelectorAll('input').forEach(input => {
+        if (input.type !== 'file') {
+            input.setAttribute('value', input.value);
+        }
+    });
+
+    const numOT = (tabActual === 'import' ? document.getElementById('ot-import').value : document.getElementById('ot-expor').value).trim().toUpperCase();
+    const fechaStr = (tabActual === 'import' ? document.getElementById('fecha-import').value : document.getElementById('fecha-expor').value).trim().replace(/\//g, '-');
+    
+    let nombreBase = "O.T.";
+    if (numOT) nombreBase += " " + numOT;
+    if (fechaStr) nombreBase += " " + fechaStr;
+
+    // 1. Descargar el archivo HTML automáticamente
+    const contenidoHTML = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+    const blob = new Blob([contenidoHTML], { type: 'text/html;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = nombreBase + ".html";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    // 2. Abrir la ventana de impresión nativa para guardar como PDF de forma limpia
+    setTimeout(() => {
+        window.print();
+    }, 400);
+}
+       
+        window.onload = () => {
+            obtenerFechaActual();
+            initCanvas('canvasTransportistaImp');
+            initCanvas('canvasCargaImp');
+            initCanvas('canvasTransportistaExp');
+            initCanvas('canvasCargaExp');
+            intentarCargaAutomatica();
+            
+            restaurarEstadoDesdeLocalStorage();
+
+            document.querySelectorAll('input').forEach(input => {
+                input.addEventListener('input', guardarEstadoEnLocalStorage);
+            });
+        };
+    </script>
+</body>
+</html>
